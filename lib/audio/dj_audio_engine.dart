@@ -29,6 +29,8 @@ class DjAudioEngine {
   bool _initialized = false;
   double _masterVolume = 1.0;
   bool _bassBoostHeld = false;
+  bool _echoHeld = false;
+  bool _lowPassHeld = false;
   RandomAccessFile? _recordingFile;
   StreamSubscription<Uint8List>? _recordingSubscription;
   Completer<void>? _recordingDone;
@@ -172,6 +174,7 @@ class DjAudioEngine {
   }
 
   void setEcho(bool enabled) {
+    _echoHeld = enabled;
     if (!isInitialized) return;
     final filter = _audio.filters.echoFilter;
     if (enabled) {
@@ -242,6 +245,7 @@ class DjAudioEngine {
   }
 
   void setLowPass(bool enabled, {double cutoffHz = 1200}) {
+    _lowPassHeld = enabled;
     if (!isInitialized) return;
     final filter = _audio.filters.biquadResonantFilter;
     if (enabled) {
@@ -253,6 +257,35 @@ class DjAudioEngine {
     } else if (filter.isActive) {
       filter.deactivate();
     }
+  }
+
+  void runAutoTransitionEffects({
+    Duration duration = const Duration(seconds: 2),
+  }) {
+    if (!isInitialized) return;
+
+    final echo = _audio.filters.echoFilter;
+    if (!echo.isActive) echo.activate();
+    echo.delay.value = 0.24;
+    echo.decay.value = 0.38;
+    echo.wet.value = 0.2;
+
+    final filter = _audio.filters.biquadResonantFilter;
+    if (!filter.isActive) filter.activate();
+    filter.type.value = 0;
+    filter.frequency.value = 700;
+    filter.resonance.value = 1.0;
+    filter.wet.value = 0.9;
+    filter.frequency.fadeFilterParameter(
+      to: 18000,
+      time: duration,
+    );
+
+    Future<void>.delayed(duration + const Duration(milliseconds: 350), () {
+      if (!isInitialized) return;
+      if (!_echoHeld && echo.isActive) echo.deactivate();
+      if (!_lowPassHeld && filter.isActive) filter.deactivate();
+    });
   }
 
   void sweepLowPass({Duration duration = const Duration(seconds: 2)}) {
