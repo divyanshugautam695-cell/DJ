@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter_soloud/flutter_soloud.dart';
 import 'audio/dj_audio_engine.dart';
+import 'audio/beat_analyzer.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
@@ -49,6 +50,9 @@ class _DjHomeState extends State<DjHome> {
   StreamSubscription<AudioVisualizationData>? _visualizationSubscription;
   Timer? _uiTimer;
   bool _tickRunning = false;
+  bool _analysisBusy = false;
+  final Map<String, BeatAnalysis> _trackAnalyses = <String, BeatAnalysis>{};
+  String _tempoMessage = 'BPM analysis pending';
   final List<Track> _queue = [];
 
   int _current = -1;
@@ -94,6 +98,31 @@ class _DjHomeState extends State<DjHome> {
       }
     } catch (error) {
       if (mounted) setState(() => _status = 'Audio engine failed to start: $error');
+    }
+  }
+
+  Future<BeatAnalysis?> _analyzeTrackIfNeeded(Track track) async {
+    final cached = _trackAnalyses[track.path];
+    if (cached != null) return cached;
+    if (_analysisBusy || !_engineReady) return null;
+
+    _analysisBusy = true;
+    if (mounted) setState(() => _tempoMessage = 'Analysing beat pattern…');
+    try {
+      final result = await _engine.analyzeTrack(track.path);
+      if (result != null && mounted) {
+        setState(() {
+          _trackAnalyses[track.path] = result;
+          _tempoMessage =
+              '${result.bpm.toStringAsFixed(1)} BPM • ${(result.confidence * 100).round()}% confidence';
+        });
+      }
+      return result;
+    } catch (error) {
+      if (mounted) setState(() => _tempoMessage = 'BPM analysis unavailable for this file');
+      return null;
+    } finally {
+      _analysisBusy = false;
     }
   }
 
@@ -159,7 +188,7 @@ class _DjHomeState extends State<DjHome> {
     _current = index;
 
     try {
-      await _engine.playOnDeck(_activeDeck, _queue[index].path, volume: _masterVolume);
+      await _engine.playOnDeck(_activeDeck, _queue[index].path, volume: 1);
       _duration = await _engine.durationFor(_queue[index].path);
     } catch (error) {
       if (mounted) setState(() => _status = 'Could not play track: $error');
@@ -171,6 +200,7 @@ class _DjHomeState extends State<DjHome> {
       _position = Duration.zero;
       _status = 'Playing • ${_queue[index].name}';
     });
+    unawaited(_analyzeTrackIfNeeded(_queue[index]));
   }
 
   Future<void> _prepareAndCrossfade() async {
@@ -192,7 +222,29 @@ class _DjHomeState extends State<DjHome> {
     try {
       final incomingDeck = _standbyDeck;
       final outgoingDeck = _activeDeck;
-      await _engine.playOnDeck(incomingDeck, nextTrack.path, volume: 0);
+      final currentAnalysis = _trackAnalyses[_queue[_current].path] ??
+          await _analyzeTrackIfNeeded(_queue[_current]);
+      final nextAnalysis = await _analyzeTrackIfNeeded(nextTrack);
+      var tempoScale = 1.0;
+      if (currentAnalysis != null &&
+          nextAnalysis != null &&
+          currentAnalysis.confidence >= 0.25 &&
+          nextAnalysis.confidence >= 0.25) {
+        final ratio = currentAnalysis.bpm / nextAnalysis.bpm;
+        if (ratio >= 0.92 && ratio <= 1.08) {
+          tempoScale = ratio;
+          _tempoMessage = 'Beat match • ${currentAnalysis.bpm.toStringAsFixed(1)} BPM';
+        } else {
+          _tempoMessage = 'Tempo gap too wide • natural transition';
+        }
+      }
+      await _engine.playOnDeck(
+        incomingDeck,
+        nextTrack.path,
+        volume: 0,
+        speed: tempoScale,
+        preservePitch: tempoScale != 1.0,
+      );
       final incomingDuration = await _engine.durationFor(nextTrack.path);
 
       var step = 0;
@@ -590,6 +642,9 @@ class _DjHomeState extends State<DjHome> {
   }
 
   Widget _buildNowPlaying(String currentName, double progress) {
+    final currentAnalysis = _current >= 0 && _current < _queue.length
+        ? _trackAnalyses[_queue[_current].path]
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -619,6 +674,13 @@ class _DjHomeState extends State<DjHome> {
               ),
               const SizedBox(height: 10),
               _buildSpectrum(),
+              const SizedBox(height: 6),
+              Text(
+                currentAnalysis == null
+                    ? _tempoMessage
+                    : 'BPM ${currentAnalysis.bpm.toStringAsFixed(1)} • ${(currentAnalysis.confidence * 100).round()}% confidence',
+                style: const TextStyle(color: Colors.white60, fontSize: 11),
+              ),
               const SizedBox(height: 14),
               ClipRRect(
                 borderRadius: BorderRadius.circular(10),
