@@ -51,6 +51,7 @@ class _DjHomeState extends State<DjHome> {
   bool _echoOn = false;
   bool _reverbOn = false;
   bool _bassBoostOn = false;
+  bool _autoFxOn = true;
   bool _recording = false;
   bool _recordingBusy = false;
   AudioVisualizationData? _visualization;
@@ -289,6 +290,11 @@ class _DjHomeState extends State<DjHome> {
     try {
       final incomingDeck = _standbyDeck;
       final outgoingDeck = _activeDeck;
+      if (_autoFxOn) {
+        _engine.runAutoTransitionEffects(
+          duration: Duration(milliseconds: (_transitionSeconds * 1000).round()),
+        );
+      }
       final currentAnalysis = _trackAnalyses[_queue[_current].path] ??
           await _analyzeTrackIfNeeded(_queue[_current]);
       final nextAnalysis = await _analyzeTrackIfNeeded(nextTrack);
@@ -671,6 +677,11 @@ class _DjHomeState extends State<DjHome> {
             spacing: 8,
             runSpacing: 8,
             children: [
+              FilterChip(
+                label: const Text('AUTO TRANSITION FX'),
+                selected: _autoFxOn,
+                onSelected: (value) => setState(() => _autoFxOn = value),
+              ),
               FilterChip(
                 label: const Text('ECHO'),
                 selected: _echoOn,
