@@ -26,6 +26,8 @@ class DjAudioEngine {
   SoundHandle? _deckA;
   SoundHandle? _deckB;
   bool _initialized = false;
+  double _masterVolume = 1.0;
+  bool _bassBoostHeld = false;
   RandomAccessFile? _recordingFile;
   StreamSubscription<Uint8List>? _recordingSubscription;
   Completer<void>? _recordingDone;
@@ -163,8 +165,9 @@ class DjAudioEngine {
   }
 
   void setMasterVolume(double volume) {
+    _masterVolume = volume.clamp(0.0, 1.0).toDouble();
     if (!isInitialized) return;
-    _audio.setGlobalVolume(volume.clamp(0.0, 1.0).toDouble());
+    _audio.setGlobalVolume(_masterVolume);
   }
 
   void setEcho(bool enabled) {
@@ -197,6 +200,7 @@ class DjAudioEngine {
   void setBassBoost(bool enabled) {
     if (!isInitialized) return;
     final filter = _audio.filters.bassBoostFilter;
+    _bassBoostHeld = enabled;
     if (enabled) {
       if (!filter.isActive) filter.activate();
       filter.boost.value = 1.35;
@@ -204,6 +208,36 @@ class DjAudioEngine {
     } else if (filter.isActive) {
       filter.deactivate();
     }
+  }
+
+  void triggerBassDrop() {
+    if (!isInitialized) return;
+    final filter = _audio.filters.bassBoostFilter;
+    if (!filter.isActive) filter.activate();
+    filter.boost.value = 1.9;
+    filter.wet.value = 0.72;
+    _audio.fadeGlobalVolume(
+      _masterVolume * 0.72,
+      const Duration(milliseconds: 90),
+    );
+    Future<void>.delayed(const Duration(milliseconds: 160), () {
+      if (isInitialized) {
+        _audio.fadeGlobalVolume(_masterVolume, const Duration(milliseconds: 420));
+      }
+    });
+    filter.boost.fadeFilterParameter(
+      to: 1.0,
+      time: const Duration(milliseconds: 650),
+    );
+    filter.wet.fadeFilterParameter(
+      to: 0.0,
+      time: const Duration(milliseconds: 650),
+    );
+    Future<void>.delayed(const Duration(milliseconds: 700), () {
+      if (isInitialized && filter.isActive && !_bassBoostHeld) {
+        filter.deactivate();
+      }
+    });
   }
 
   void setLowPass(bool enabled, {double cutoffHz = 1200}) {
