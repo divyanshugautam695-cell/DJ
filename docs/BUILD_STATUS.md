@@ -2,17 +2,20 @@
 
 | Capability | Status |
 |---|---|
-| Flutter source for Android + Windows | Starter source committed |
-| Local file import | Implemented in UI |
-| Playback / pause / skip | Implemented |
-| Reorderable queue | Implemented |
-| Basic two-player volume crossfade | Implemented |
+| Flutter source | Implemented |
+| Android/Windows CI workflow | Added; awaiting first run |
+| Local audio file import | Implemented in source; device test pending |
+| Play / pause / skip | Implemented in source; device test pending |
+| Seek control | Implemented in source; device test pending |
+| Master volume control | Implemented in source; device test pending |
+| Reorderable queue | Implemented in source; device test pending |
+| Two-player timed volume crossfade | Implemented in source; device test pending |
 | BPM / beat-grid analysis | Not implemented |
 | Beat matching / time stretching | Not implemented |
 | AI transition planner | Not implemented |
-| Generated DJ effects | Not implemented |
-| Mix export | Not implemented |
-| APK / Windows installer | Not built |
-| Device testing | Not completed |
+| Generated DJ effects / EQ | Not implemented |
+| Mix recording / export | Not implemented |
+| Android APK / Windows build | CI workflow added; not yet verified |
+| Physical-device testing | Pending |
 
-No claim of production readiness is made. Build and test on actual Android and Windows devices before release.
+A successful build verifies compilation only. Test playback and transitions on the actual target device before presenting. This is not yet a production-ready DJ mixer.
