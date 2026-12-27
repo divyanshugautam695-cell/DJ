@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:audioplayers/audioplayers.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -79,7 +80,7 @@ class _DjHomeState extends State<DjHome> {
       if (_autoDj &&
           !_transitioning &&
           _duration.inSeconds > 0 &&
-          (_duration - position).inSeconds <= 9) {
+          (_duration - position).inSeconds <= _transitionSeconds.ceil() + 2) {
         _prepareAndCrossfade();
       }
     });
@@ -171,11 +172,14 @@ class _DjHomeState extends State<DjHome> {
         step++;
         final amount = (step / steps).clamp(0.0, 1.0).toDouble();
         _crossfade = amount;
-        await incoming.setVolume(amount * _masterVolume);
-        await outgoing.setVolume((1 - amount) * _masterVolume);
+        final angle = amount * (math.pi / 2);
+        final incomingGain = math.sin(angle) * _masterVolume;
+        final outgoingGain = math.cos(angle) * _masterVolume;
+        await incoming.setVolume(incomingGain);
+        await outgoing.setVolume(outgoingGain);
 
         if (mounted) {
-          setState(() => _status = 'Basic crossfade • ${(amount * 100).round()}%');
+          setState(() => _status = 'Equal-power mix • ${(amount * 100).round()}%');
         }
 
         if (step >= steps) {
@@ -518,9 +522,9 @@ class _DjHomeState extends State<DjHome> {
                       onChanged: (value) async {
                         setState(() => _masterVolume = value);
                         if (_transitioning) {
-                          final amount = _crossfade;
-                          await _active.setVolume((1 - amount) * value);
-                          await _standby.setVolume(amount * value);
+                          final angle = _crossfade * (math.pi / 2);
+                          await _active.setVolume(math.cos(angle) * value);
+                          await _standby.setVolume(math.sin(angle) * value);
                         } else {
                           await _active.setVolume(value);
                         }
