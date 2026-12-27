@@ -6,6 +6,7 @@
 | Local audio import and reorderable queue | Implemented in source; physical-device test pending |
 | Native two-deck playback | Implemented with SoLoud; physical-device test pending |
 | Auto DJ timed equal-power crossfade | Implemented in source; physical-device test pending |
+| Selectable 1–4 minute track section length | Implemented in source; transitions can move on before a full track ends |
 | Manual two-deck crossfader | Implemented in source; physical-device test pending |
 | Master volume and seek | Implemented in source; physical-device test pending |
 | Live spectrum visualizer | Connected to the native mixer; physical-device test pending |
