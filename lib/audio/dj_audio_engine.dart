@@ -1,0 +1,205 @@
+import 'package:flutter_soloud/flutter_soloud.dart';
+
+/// Two-deck audio core for AI DJ Studio.
+///
+/// The UI owns track order and DJ decisions; this class owns native audio
+/// sources, playback handles, deck gain and master-bus effects.
+enum DjDeck { a, b }
+
+class DjAudioEngine {
+  DjAudioEngine._();
+
+  static final DjAudioEngine instance = DjAudioEngine._();
+
+  final SoLoud _audio = SoLoud.instance;
+  final Map<String, AudioSource> _sources = <String, AudioSource>{};
+
+  SoundHandle? _deckA;
+  SoundHandle? _deckB;
+  bool _initialized = false;
+
+  bool get isInitialized => _initialized && _audio.isInitialized;
+
+  Future<void> initialize() async {
+    if (isInitialized) return;
+    await _audio.init(
+      sampleRate: 44100,
+      bufferSize: 1024,
+      channels: Channels.stereo,
+      lowLatency: true,
+    );
+    _audio.setVisualizationEnabled(
+      true,
+      windowSize: 1024,
+      kind: VisualizationKind.waveAndFft,
+      channel: VisualizationChannel.merged,
+    );
+    // Keep a safety limiter last in the global chain.
+    _audio.filters.limiterFilter.activate();
+    _initialized = true;
+  }
+
+  SoundHandle? handleFor(DjDeck deck) =>
+      deck == DjDeck.a ? _deckA : _deckB;
+
+  Future<AudioSource> _sourceFor(String path) async {
+    final cached = _sources[path];
+    if (cached != null && _audio.isValidAudioSource(cached)) return cached;
+    final source = await _audio.loadFile(path, mode: LoadMode.disk);
+    _sources[path] = source;
+    return source;
+  }
+
+  Future<Duration> durationFor(String path) async =>
+      _audio.getLength(await _sourceFor(path));
+
+  Future<SoundHandle> playOnDeck(
+    DjDeck deck,
+    String path, {
+    double volume = 1,
+    bool paused = false,
+  }) async {
+    await initialize();
+    await stopDeck(deck);
+    final source = await _sourceFor(path);
+    final handle = _audio.play(
+      source,
+      volume: volume.clamp(0.0, 1.0).toDouble(),
+      paused: paused,
+      fadeIn: const Duration(milliseconds: 15),
+    );
+    if (deck == DjDeck.a) {
+      _deckA = handle;
+    } else {
+      _deckB = handle;
+    }
+    return handle;
+  }
+
+  Duration positionFor(DjDeck deck) {
+    final handle = handleFor(deck);
+    if (handle == null || !_audio.getIsValidVoiceHandle(handle)) {
+      return Duration.zero;
+    }
+    return _audio.getPosition(handle);
+  }
+
+  bool isHandleValid(DjDeck deck) {
+    final handle = handleFor(deck);
+    return handle != null && _audio.getIsValidVoiceHandle(handle);
+  }
+
+  void setDeckVolume(DjDeck deck, double volume) {
+    final handle = handleFor(deck);
+    if (handle == null || !_audio.getIsValidVoiceHandle(handle)) return;
+    _audio.setVolume(handle, volume.clamp(0.0, 1.0).toDouble());
+  }
+
+  void pauseDeck(DjDeck deck, bool paused) {
+    final handle = handleFor(deck);
+    if (handle == null || !_audio.getIsValidVoiceHandle(handle)) return;
+    _audio.setPause(handle, paused, fade: const Duration(milliseconds: 15));
+  }
+
+  Future<void> seekDeck(DjDeck deck, Duration position) async {
+    final handle = handleFor(deck);
+    if (handle == null || !_audio.getIsValidVoiceHandle(handle)) return;
+    await _audio.seek(handle, position);
+  }
+
+  Future<void> stopDeck(DjDeck deck) async {
+    final handle = handleFor(deck);
+    if (handle != null && _audio.getIsValidVoiceHandle(handle)) {
+      await _audio.stop(handle, fadeOut: const Duration(milliseconds: 15));
+    }
+    if (deck == DjDeck.a) {
+      _deckA = null;
+    } else {
+      _deckB = null;
+    }
+  }
+
+  void setMasterVolume(double volume) {
+    if (!isInitialized) return;
+    _audio.setGlobalVolume(volume.clamp(0.0, 1.0).toDouble());
+  }
+
+  void setEcho(bool enabled) {
+    if (!isInitialized) return;
+    final filter = _audio.filters.echoFilter;
+    if (enabled) {
+      if (!filter.isActive) filter.activate();
+      filter.delay.value = 0.32;
+      filter.decay.value = 0.42;
+      filter.wet.value = 0.28;
+    } else if (filter.isActive) {
+      filter.deactivate();
+    }
+  }
+
+  void setReverb(bool enabled) {
+    if (!isInitialized) return;
+    final filter = _audio.filters.freeverbFilter;
+    if (enabled) {
+      if (!filter.isActive) filter.activate();
+      filter.roomSize.value = 0.72;
+      filter.damp.value = 0.35;
+      filter.width.value = 0.85;
+      filter.wet.value = 0.22;
+    } else if (filter.isActive) {
+      filter.deactivate();
+    }
+  }
+
+  void setBassBoost(bool enabled) {
+    if (!isInitialized) return;
+    final filter = _audio.filters.bassBoostFilter;
+    if (enabled) {
+      if (!filter.isActive) filter.activate();
+      filter.boost.value = 1.35;
+      filter.wet.value = 0.45;
+    } else if (filter.isActive) {
+      filter.deactivate();
+    }
+  }
+
+  void setLowPass(bool enabled, {double cutoffHz = 1200}) {
+    if (!isInitialized) return;
+    final filter = _audio.filters.biquadResonantFilter;
+    if (enabled) {
+      if (!filter.isActive) filter.activate();
+      filter.type.value = 0;
+      filter.frequency.value = cutoffHz.clamp(80.0, 18000.0);
+      filter.resonance.value = 1.0;
+      filter.wet.value = 1.0;
+    } else if (filter.isActive) {
+      filter.deactivate();
+    }
+  }
+
+  void sweepLowPass({Duration duration = const Duration(seconds: 2)}) {
+    if (!isInitialized) return;
+    final filter = _audio.filters.biquadResonantFilter;
+    if (!filter.isActive) {
+      filter.activate();
+      filter.type.value = 0;
+      filter.frequency.value = 350;
+      filter.resonance.value = 1.0;
+      filter.wet.value = 1.0;
+    }
+    filter.frequency.fadeFilterParameter(to: 16000, time: duration);
+  }
+
+  Stream<AudioVisualizationData> get visualizationStream =>
+      _audio.audioVisualizationEvents;
+
+  Future<void> dispose() async {
+    if (!_initialized || !_audio.isInitialized) return;
+    await stopDeck(DjDeck.a);
+    await stopDeck(DjDeck.b);
+    await _audio.disposeAllSources();
+    _sources.clear();
+    _audio.deinit();
+    _initialized = false;
+  }
+}
