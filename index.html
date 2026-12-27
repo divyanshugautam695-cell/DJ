@@ -15,7 +15,7 @@
 </main><script>
 const $=id=>document.getElementById(id);
 let ctx=null,master=null,fxInput=null,delay=null,feedback=null,echoWet=null,reverb=null,reverbWet=null,flanger=null,flangerWet=null,fxFilter=null,filterWet=null,fxActive={};
-const decks={A:null,B:null};let files=[],autoTimer=null,raf=null,recorder=null,recordChunks=[],recordDestination=null;
+const decks={A:null,B:null};let files=[],autoTimer=null,autoTimeout=null,raf=null,recorder=null,recordChunks=[],recordDestination=null;
 function status(s){$('status').textContent='● '+s}
 function ensureAudio(){
  if(ctx){if(ctx.state==='suspended')ctx.resume();return ctx}
@@ -123,12 +123,12 @@ function syncFX(){['echo','reverb','flanger','filter','drop'].forEach(n=>['','2'
 $('segment').oninput=e=>$('segval').textContent=e.target.value+' sec';$('fade').oninput=e=>$('fadeval').textContent=e.target.value+' sec';
 $('autoStart').onclick=async()=>{
  const a=decks.A,b=decks.B;if(!a||!b){$('autoStatus').textContent='Load one track on each deck first.';return}
- ensureAudio();await ctx.resume();clearInterval(autoTimer);const segment=Number($('segment').value),fade=Number($('fade').value),start=ctx.currentTime;
+ ensureAudio();await ctx.resume();clearInterval(autoTimer);clearTimeout(autoTimeout);autoTimer=null;autoTimeout=null;const segment=Number($('segment').value),fade=Number($('fade').value),start=ctx.currentTime;
  $('cross').value=0;applyCross();b.audio.currentTime=b.cue||0;await a.audio.play();
  $('autoStatus').textContent='Auto DJ armed · incoming deck starts after '+Math.max(0,segment-fade)+' sec.';
- const wait=Math.max(0,segment-fade)*1000;setTimeout(async()=>{if(!$('autoStatus').textContent.startsWith('Auto DJ'))return;try{await b.audio.play()}catch(e){$('autoStatus').textContent='Could not start incoming deck: '+e.message;return}const fadeStart=ctx.currentTime,from=Number($('cross').value);autoTimer=setInterval(()=>{const p=Math.min(1,(ctx.currentTime-fadeStart)/fade);$('cross').value=from+(1-from)*p;applyCross();if(p>=1){clearInterval(autoTimer);autoTimer=null;a.audio.pause();$('autoStatus').textContent='Transition complete · Deck B is now live. Load another track to continue.'}},30)},wait)
+ const wait=Math.max(0,segment-fade)*1000;autoTimeout=setTimeout(async()=>{autoTimeout=null;try{await b.audio.play()}catch(e){$('autoStatus').textContent='Could not start incoming deck: '+e.message;return}const fadeStart=ctx.currentTime,from=Number($('cross').value);autoTimer=setInterval(()=>{const p=Math.min(1,(ctx.currentTime-fadeStart)/fade);$('cross').value=from+(1-from)*p;applyCross();if(p>=1){clearInterval(autoTimer);autoTimer=null;a.audio.pause();$('autoStatus').textContent='Transition complete · Deck B is now live. Load another track to continue.'}},30)},wait)
 };
-$('autoStop').onclick=()=>{clearInterval(autoTimer);autoTimer=null;$('autoStatus').textContent='Auto DJ stopped.'};
+$('autoStop').onclick=()=>{clearInterval(autoTimer);clearTimeout(autoTimeout);autoTimeout=null;autoTimer=null;$('autoStatus').textContent='Auto DJ stopped.'};
 async function startRecording(){
  ensureAudio();await ctx.resume();if(!window.MediaRecorder||!ctx.createMediaStreamDestination){$('recordStatus').textContent='Recording is not supported in this browser.';return}
  if(recorder?.state==='recording')return;
