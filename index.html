@@ -124,7 +124,7 @@ $('segment').oninput=e=>$('segval').textContent=e.target.value+' sec';$('fade').
 $('autoStart').onclick=async()=>{
  const a=decks.A,b=decks.B;if(!a||!b){$('autoStatus').textContent='Load one track on each deck first.';return}
  ensureAudio();await ctx.resume();clearInterval(autoTimer);clearTimeout(autoTimeout);autoTimer=null;autoTimeout=null;const segment=Number($('segment').value),fade=Number($('fade').value),start=ctx.currentTime;
- $('cross').value=0;applyCross();b.audio.currentTime=b.cue||0;await a.audio.play();
+ $('cross').value=0;applyCross();b.audio.pause();b.audio.currentTime=b.cue||0;await a.audio.play();
  $('autoStatus').textContent='Auto DJ armed · incoming deck starts after '+Math.max(0,segment-fade)+' sec.';
  const wait=Math.max(0,segment-fade)*1000;autoTimeout=setTimeout(async()=>{autoTimeout=null;try{await b.audio.play()}catch(e){$('autoStatus').textContent='Could not start incoming deck: '+e.message;return}const fadeStart=ctx.currentTime,from=Number($('cross').value);autoTimer=setInterval(()=>{const p=Math.min(1,(ctx.currentTime-fadeStart)/fade);$('cross').value=from+(1-from)*p;applyCross();if(p>=1){clearInterval(autoTimer);autoTimer=null;a.audio.pause();$('autoStatus').textContent='Transition complete · Deck B is now live. Load another track to continue.'}},30)},wait)
 };
