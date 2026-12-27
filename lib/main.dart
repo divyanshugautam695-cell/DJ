@@ -16,7 +16,9 @@ class Track {
 }
 
 class AiDjApp extends StatelessWidget {
-  const AiDjApp({super.key});
+  const AiDjApp({super.key, this.enableAudioEngine = true});
+
+  final bool enableAudioEngine;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -29,12 +31,14 @@ class AiDjApp extends StatelessWidget {
             brightness: Brightness.dark,
           ),
         ),
-        home: const DjHome(),
+        home: DjHome(enableAudioEngine: enableAudioEngine),
       );
 }
 
 class DjHome extends StatefulWidget {
-  const DjHome({super.key});
+  const DjHome({super.key, this.enableAudioEngine = true});
+
+  final bool enableAudioEngine;
 
   @override
   State<DjHome> createState() => _DjHomeState();
@@ -79,7 +83,7 @@ class _DjHomeState extends State<DjHome> {
   @override
   void initState() {
     super.initState();
-    _initializeAudio();
+    if (widget.enableAudioEngine) _initializeAudio();
     _uiTimer = Timer.periodic(const Duration(milliseconds: 120), (_) {
       _tickAudioState();
     });
@@ -97,6 +101,9 @@ class _DjHomeState extends State<DjHome> {
           _engineReady = true;
           _status = 'Native audio engine ready • add tracks to begin';
         });
+        if (_queue.isNotEmpty && _current == -1) {
+          unawaited(_startTrack(0));
+        }
       }
     } catch (error) {
       if (mounted) setState(() => _status = 'Audio engine failed to start: $error');
