@@ -20,7 +20,7 @@ AI DJ Studio uses the SoLoud native mixer through `flutter_soloud`. The applicat
 2. Estimate the next track's BPM when preparing a transition.
 3. If both estimates are confident and the tempo ratio is within ±8%, adjust the incoming deck's speed with pitch preservation.
 4. Prefer an 8-bar boundary only when it is close to the configured transition point; otherwise use the timed fallback.
-5. Blend decks with an equal-power crossfade.
+5. Use the selected 1–4 minute section length as the transition target; blend decks with an equal-power crossfade.
 
 **Not yet implemented:** sample-accurate beat-phase alignment, vocal collision detection, full phrase segmentation, energy-aware track ordering, and intelligent selection of song sections.
 
