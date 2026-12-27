@@ -299,6 +299,11 @@ class DjAudioEngine {
       filter.wet.value = 1.0;
     }
     filter.frequency.fadeFilterParameter(to: 16000, time: duration);
+    Future<void>.delayed(duration + const Duration(milliseconds: 250), () {
+      if (isInitialized && !_lowPassHeld && filter.isActive) {
+        filter.deactivate();
+      }
+    });
   }
 
   Future<String> startRecording() async {
