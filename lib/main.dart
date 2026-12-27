@@ -4,6 +4,7 @@ import 'package:flutter_soloud/flutter_soloud.dart';
 import 'audio/dj_audio_engine.dart';
 import 'audio/beat_analyzer.dart';
 import 'audio/transition_planner.dart';
+import 'audio/beat_sync_planner.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
@@ -298,19 +299,21 @@ class _DjHomeState extends State<DjHome> {
       final currentAnalysis = _trackAnalyses[_queue[_current].path] ??
           await _analyzeTrackIfNeeded(_queue[_current]);
       final nextAnalysis = await _analyzeTrackIfNeeded(nextTrack);
-      var tempoScale = 1.0;
-      if (currentAnalysis != null &&
-          nextAnalysis != null &&
-          currentAnalysis.confidence >= 0.25 &&
-          nextAnalysis.confidence >= 0.25) {
-        final ratio = currentAnalysis.bpm / nextAnalysis.bpm;
-        if (ratio >= 0.92 && ratio <= 1.08) {
-          tempoScale = ratio;
-          _tempoMessage = 'Tempo matched • ${currentAnalysis.bpm.toStringAsFixed(1)} BPM';
-        } else {
-          _tempoMessage = 'Tempo gap too wide • natural transition';
-        }
-      }
+      final incomingDuration = await _engine.durationFor(nextTrack.path);
+      final outgoingPosition = _engine.positionFor(outgoingDeck);
+      final syncPlan = currentAnalysis != null && nextAnalysis != null
+          ? BeatSyncPlanner.plan(
+              outgoingBpm: currentAnalysis.bpm,
+              incomingBpm: nextAnalysis.bpm,
+              outgoingOffsetSeconds: currentAnalysis.beatOffsetSeconds,
+              incomingOffsetSeconds: nextAnalysis.beatOffsetSeconds,
+              outgoingPosition: outgoingPosition,
+              incomingDuration: incomingDuration,
+              outgoingConfidence: currentAnalysis.confidence,
+              incomingConfidence: nextAnalysis.confidence,
+            )
+          : null;
+      final tempoScale = syncPlan?.tempoScale ?? 1.0;
       await _engine.playOnDeck(
         incomingDeck,
         nextTrack.path,
@@ -318,7 +321,12 @@ class _DjHomeState extends State<DjHome> {
         speed: tempoScale,
         preservePitch: tempoScale != 1.0,
       );
-      final incomingDuration = await _engine.durationFor(nextTrack.path);
+      if (syncPlan?.phaseAligned ?? false) {
+        await _engine.seekDeck(incomingDeck, syncPlan!.incomingStart);
+        _tempoMessage = 'BEAT SYNC LOCKED • ${currentAnalysis!.bpm.toStringAsFixed(1)} BPM';
+      } else {
+        _tempoMessage = 'Beat sync unavailable • using natural timing';
+      }
 
       var step = 0;
       final steps = (_transitionSeconds * 10).round().clamp(10, 120);
@@ -367,16 +375,79 @@ class _DjHomeState extends State<DjHome> {
     _manualMixActive = true;
     final incomingDeck = _standbyDeck;
     try {
-      await _engine.playOnDeck(incomingDeck, _queue[_current + 1].path, volume: 0);
+      final nextTrack = _queue[_current + 1];
+      final outgoingAnalysis = _trackAnalyses[_queue[_current].path] ??
+          await _analyzeTrackIfNeeded(_queue[_current]);
+      final incomingAnalysis = await _analyzeTrackIfNeeded(nextTrack);
+      final incomingDuration = await _engine.durationFor(nextTrack.path);
+      final syncPlan = outgoingAnalysis != null && incomingAnalysis != null
+          ? BeatSyncPlanner.plan(
+              outgoingBpm: outgoingAnalysis.bpm,
+              incomingBpm: incomingAnalysis.bpm,
+              outgoingOffsetSeconds: outgoingAnalysis.beatOffsetSeconds,
+              incomingOffsetSeconds: incomingAnalysis.beatOffsetSeconds,
+              outgoingPosition: _engine.positionFor(_activeDeck),
+              incomingDuration: incomingDuration,
+              outgoingConfidence: outgoingAnalysis.confidence,
+              incomingConfidence: incomingAnalysis.confidence,
+            )
+          : null;
+      await _engine.playOnDeck(
+        incomingDeck,
+        nextTrack.path,
+        volume: 0,
+        speed: syncPlan?.tempoScale ?? 1.0,
+        preservePitch: (syncPlan?.tempoScale ?? 1.0) != 1.0,
+      );
+      if (syncPlan?.phaseAligned ?? false) {
+        await _engine.seekDeck(incomingDeck, syncPlan!.incomingStart);
+      }
       if (!mounted) return;
       setState(() {
         _crossfade = 0;
-        _status = 'Manual crossfade ready • move the crossfader to blend';
+        _status = syncPlan?.phaseAligned == true
+            ? 'Beat sync locked • move the crossfader to blend'
+            : 'Manual crossfade ready • beat sync unavailable';
       });
     } catch (error) {
       _transitioning = false;
       _manualMixActive = false;
       if (mounted) setState(() => _status = 'Could not load next deck: $error');
+    }
+  }
+
+  Future<void> _syncManualDeck() async {
+    if (!_manualMixActive || _current < 0 || _current + 1 >= _queue.length) return;
+    try {
+      final outgoing = _trackAnalyses[_queue[_current].path] ??
+          await _analyzeTrackIfNeeded(_queue[_current]);
+      final incoming = _trackAnalyses[_queue[_current + 1].path] ??
+          await _analyzeTrackIfNeeded(_queue[_current + 1]);
+      if (outgoing == null || incoming == null) {
+        if (mounted) setState(() => _status = 'SYNC unavailable • analyse both tracks first');
+        return;
+      }
+      final duration = await _engine.durationFor(_queue[_current + 1].path);
+      final plan = BeatSyncPlanner.plan(
+        outgoingBpm: outgoing.bpm,
+        incomingBpm: incoming.bpm,
+        outgoingOffsetSeconds: outgoing.beatOffsetSeconds,
+        incomingOffsetSeconds: incoming.beatOffsetSeconds,
+        outgoingPosition: _engine.positionFor(_activeDeck),
+        incomingDuration: duration,
+        outgoingConfidence: outgoing.confidence,
+        incomingConfidence: incoming.confidence,
+      );
+      if (!plan.phaseAligned) {
+        if (mounted) setState(() => _status = 'SYNC unavailable • BPM gap or analysis confidence too low');
+        return;
+      }
+      await _engine.seekDeck(_standbyDeck, plan.incomingStart);
+      if (mounted) {
+        setState(() => _status = 'BEAT SYNC LOCKED • incoming deck phase-aligned');
+      }
+    } catch (error) {
+      if (mounted) setState(() => _status = 'Beat sync failed: $error');
     }
   }
 
@@ -658,6 +729,15 @@ class _DjHomeState extends State<DjHome> {
             ),
           if (_manualMixActive) ...[
             const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _engineReady ? _syncManualDeck : null,
+                icon: const Icon(Icons.sync_rounded),
+                label: const Text('SYNC BEATS NOW'),
+              ),
+            ),
+            const SizedBox(height: 8),
             Row(
               children: [
                 const Text('DECK A'),
