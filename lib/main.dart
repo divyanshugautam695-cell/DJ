@@ -205,8 +205,8 @@ class _DjHomeState extends State<DjHome> {
         final amount = (step / steps).clamp(0.0, 1.0).toDouble();
         _crossfade = amount;
         final angle = amount * (math.pi / 2);
-        _engine.setDeckVolume(incomingDeck, math.sin(angle) * _masterVolume);
-        _engine.setDeckVolume(outgoingDeck, math.cos(angle) * _masterVolume);
+        _engine.setDeckVolume(incomingDeck, math.sin(angle));
+        _engine.setDeckVolume(outgoingDeck, math.cos(angle));
         if (mounted) {
           setState(() => _status = 'Equal-power mix • ${(amount * 100).round()}%');
         }
@@ -260,8 +260,8 @@ class _DjHomeState extends State<DjHome> {
     final value = amount.clamp(0.0, 1.0).toDouble();
     final angle = value * (math.pi / 2);
     _crossfade = value;
-    _engine.setDeckVolume(_activeDeck, math.cos(angle) * _masterVolume);
-    _engine.setDeckVolume(_standbyDeck, math.sin(angle) * _masterVolume);
+    _engine.setDeckVolume(_activeDeck, math.cos(angle));
+    _engine.setDeckVolume(_standbyDeck, math.sin(angle));
     if (mounted) {
       setState(() => _status = 'Manual crossfade • ${(value * 100).round()}%');
     }
@@ -530,6 +530,44 @@ class _DjHomeState extends State<DjHome> {
             Slider(value: _crossfade, min: 0, max: 1, onChanged: _setManualCrossfade),
             const Text('Drag left for the current track • drag right to finish the blend', style: TextStyle(fontSize: 11, color: Colors.white60)),
           ],
+          const SizedBox(height: 16),
+          const Text('LIVE FX', style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1.5)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilterChip(
+                label: const Text('ECHO'),
+                selected: _echoOn,
+                onSelected: (value) {
+                  setState(() => _echoOn = value);
+                  _engine.setEcho(value);
+                },
+              ),
+              FilterChip(
+                label: const Text('REVERB'),
+                selected: _reverbOn,
+                onSelected: (value) {
+                  setState(() => _reverbOn = value);
+                  _engine.setReverb(value);
+                },
+              ),
+              FilterChip(
+                label: const Text('BASS BOOST'),
+                selected: _bassBoostOn,
+                onSelected: (value) {
+                  setState(() => _bassBoostOn = value);
+                  _engine.setBassBoost(value);
+                },
+              ),
+              OutlinedButton.icon(
+                onPressed: _engineReady ? _engine.sweepLowPass : null,
+                icon: const Icon(Icons.waves_rounded),
+                label: const Text('FILTER BUILD-UP'),
+              ),
+            ],
+          ),
           const SizedBox(height: 18),
           SizedBox(
             width: double.infinity,
@@ -579,6 +617,8 @@ class _DjHomeState extends State<DjHome> {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
               ),
+              const SizedBox(height: 10),
+              _buildSpectrum(),
               const SizedBox(height: 14),
               ClipRRect(
                 borderRadius: BorderRadius.circular(10),
@@ -651,6 +691,42 @@ class _DjHomeState extends State<DjHome> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildSpectrum() {
+    final fft = _visualization?.fftData;
+    return Container(
+      height: 58,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0C1020),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: List.generate(28, (index) {
+          final sampleIndex = fft == null || fft.isEmpty
+              ? 0
+              : (index * fft.length ~/ 28).clamp(0, fft.length - 1);
+          final level = fft == null || fft.isEmpty
+              ? 0.05
+              : fft[sampleIndex].clamp(0.04, 1.0).toDouble();
+          return Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 1.5),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 90),
+                height: 5 + level * 44,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFB18AFF).withOpacity(0.45 + level * 0.5),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ),
+          );
+        }),
+      ),
     );
   }
 
