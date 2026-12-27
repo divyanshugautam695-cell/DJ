@@ -46,6 +46,8 @@ class _DjHomeState extends State<DjHome> {
   bool _echoOn = false;
   bool _reverbOn = false;
   bool _bassBoostOn = false;
+  bool _recording = false;
+  bool _recordingBusy = false;
   AudioVisualizationData? _visualization;
   StreamSubscription<AudioVisualizationData>? _visualizationSubscription;
   Timer? _uiTimer;
@@ -98,6 +100,42 @@ class _DjHomeState extends State<DjHome> {
       }
     } catch (error) {
       if (mounted) setState(() => _status = 'Audio engine failed to start: $error');
+    }
+  }
+
+  Future<void> _toggleRecording() async {
+    if (!_engineReady || _recordingBusy) return;
+    setState(() => _recordingBusy = true);
+    try {
+      if (!_recording) {
+        await _engine.startRecording();
+        if (mounted) {
+          setState(() {
+            _recording = true;
+            _status = 'Recording the master mix • play and mix your tracks';
+          });
+        }
+      } else {
+        final file = await _engine.stopRecording();
+        if (mounted) setState(() => _recording = false);
+        final saved = await _engine.exportRecording(file);
+        if (mounted) {
+          setState(() {
+            _status = saved?.isSuccess == true
+                ? 'Mix exported • ${saved!.fileName}'
+                : 'Export cancelled • recording saved in temporary storage';
+          });
+        }
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _recording = false;
+          _status = 'Recording/export error: $error';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _recordingBusy = false);
     }
   }
 
@@ -619,6 +657,19 @@ class _DjHomeState extends State<DjHome> {
                 label: const Text('FILTER BUILD-UP'),
               ),
             ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _engineReady && !_recordingBusy ? _toggleRecording : null,
+              icon: Icon(_recording ? Icons.stop_circle_outlined : Icons.fiber_manual_record),
+              label: Text(_recording ? 'STOP & EXPORT WAV MIX' : 'RECORD LIVE MIX'),
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                foregroundColor: _recording ? Colors.redAccent : const Color(0xFFB89AFF),
+              ),
+            ),
           ),
           const SizedBox(height: 18),
           SizedBox(
