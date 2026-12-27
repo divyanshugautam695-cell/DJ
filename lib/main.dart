@@ -121,8 +121,8 @@ class _DjHomeState extends State<DjHome> {
         final saved = await _engine.exportRecording(file);
         if (mounted) {
           setState(() {
-            _status = saved?.isSuccess == true
-                ? 'Mix exported • ${saved!.fileName}'
+            _status = saved != null
+                ? 'Mix exported successfully • $saved'
                 : 'Export cancelled • recording saved in temporary storage';
           });
         }
