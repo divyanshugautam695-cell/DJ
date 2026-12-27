@@ -270,7 +270,7 @@ class _DjHomeState extends State<DjHome> {
         final ratio = currentAnalysis.bpm / nextAnalysis.bpm;
         if (ratio >= 0.92 && ratio <= 1.08) {
           tempoScale = ratio;
-          _tempoMessage = 'Beat match • ${currentAnalysis.bpm.toStringAsFixed(1)} BPM';
+          _tempoMessage = 'Tempo matched • ${currentAnalysis.bpm.toStringAsFixed(1)} BPM';
         } else {
           _tempoMessage = 'Tempo gap too wide • natural transition';
         }
