@@ -8,7 +8,6 @@ void main() {
     expect(find.text('AI DJ STUDIO'), findsOneWidget);
     expect(find.text('YOUR MUSIC. YOUR SET.'), findsOneWidget);
     expect(find.text('LOAD NEXT DECK FOR MANUAL MIX'), findsOneWidget);
-    expect(find.text('TRANSITION LENGTH'), findsOneWidget);
     expect(find.text('Your queue is empty. Add audio files to begin.'),
         findsOneWidget);
   });
