@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter_soloud/flutter_soloud.dart';
+import 'audio/dj_audio_engine.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
@@ -38,8 +39,16 @@ class DjHome extends StatefulWidget {
 }
 
 class _DjHomeState extends State<DjHome> {
-  final AudioPlayer _deckA = AudioPlayer(playerId: 'deck-a');
-  final AudioPlayer _deckB = AudioPlayer(playerId: 'deck-b');
+  final DjAudioEngine _engine = DjAudioEngine.instance;
+  DjDeck _activeDeckId = DjDeck.a;
+  bool _engineReady = false;
+  bool _echoOn = false;
+  bool _reverbOn = false;
+  bool _bassBoostOn = false;
+  AudioVisualizationData? _visualization;
+  StreamSubscription<AudioVisualizationData>? _visualizationSubscription;
+  Timer? _uiTimer;
+  bool _tickRunning = false;
   final List<Track> _queue = [];
 
   int _current = -1;
@@ -55,45 +64,58 @@ class _DjHomeState extends State<DjHome> {
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
 
-  StreamSubscription<Duration>? _positionSubscription;
-  StreamSubscription<Duration?>? _durationSubscription;
-  StreamSubscription<void>? _completeSubscription;
   Timer? _fadeTimer;
   String _status = 'Add music to build your queue';
 
-  AudioPlayer get _active => _incomingIsB ? _deckA : _deckB;
-  AudioPlayer get _standby => _incomingIsB ? _deckB : _deckA;
+  DjDeck get _activeDeck => _activeDeckId;
+  DjDeck get _standbyDeck => _activeDeckId == DjDeck.a ? DjDeck.b : DjDeck.a;
 
   @override
   void initState() {
     super.initState();
-    _bindActiveStreams();
+    _initializeAudio();
+    _uiTimer = Timer.periodic(const Duration(milliseconds: 120), (_) {
+      _tickAudioState();
+    });
   }
 
-  void _bindActiveStreams() {
-    _positionSubscription?.cancel();
-    _durationSubscription?.cancel();
-    _completeSubscription?.cancel();
-
-    _positionSubscription = _active.onPositionChanged.listen((position) {
-      if (!mounted) return;
-      setState(() => _position = position);
-      if (_autoDj &&
-          !_transitioning &&
-          _duration.inSeconds > 0 &&
-          (_duration - position).inSeconds <= _transitionSeconds.ceil() + 2) {
-        _prepareAndCrossfade();
+  Future<void> _initializeAudio() async {
+    try {
+      await _engine.initialize();
+      _engine.setMasterVolume(_masterVolume);
+      _visualizationSubscription = _engine.visualizationStream.listen((data) {
+        if (mounted) setState(() => _visualization = data);
+      });
+      if (mounted) {
+        setState(() {
+          _engineReady = true;
+          _status = 'Native audio engine ready • add tracks to begin';
+        });
       }
-    });
+    } catch (error) {
+      if (mounted) setState(() => _status = 'Audio engine failed to start: $error');
+    }
+  }
 
-    _durationSubscription = _active.onDurationChanged.listen((duration) {
-      if (!mounted) return;
-      setState(() => _duration = duration);
-    });
-
-    _completeSubscription = _active.onPlayerComplete.listen((_) {
-      _onTrackEnded();
-    });
+  Future<void> _tickAudioState() async {
+    if (!_engineReady || _tickRunning || !_playing || _current < 0 ||
+        _current >= _queue.length || _transitioning) return;
+    _tickRunning = true;
+    try {
+      final position = _engine.positionFor(_activeDeck);
+      if (mounted) setState(() => _position = position);
+      if (_duration > Duration.zero) {
+        final remaining = _duration - position;
+        if (_autoDj && _current + 1 < _queue.length &&
+            remaining <= Duration(milliseconds: (_transitionSeconds * 1000).round())) {
+          await _prepareAndCrossfade();
+        } else if (remaining <= Duration.zero) {
+          await _onTrackEnded();
+        }
+      }
+    } finally {
+      _tickRunning = false;
+    }
   }
 
   Future<void> _addSongs() async {
@@ -121,30 +143,34 @@ class _DjHomeState extends State<DjHome> {
 
   Future<void> _startTrack(int index) async {
     if (index < 0 || index >= _queue.length) return;
+    if (!_engineReady) {
+      if (mounted) setState(() => _status = 'Audio engine is still starting…');
+      return;
+    }
 
     _fadeTimer?.cancel();
     _fadeTickRunning = false;
     _transitioning = false;
     _manualMixActive = false;
-    await _deckA.stop();
-    await _deckB.stop();
-    await _deckA.setVolume(_masterVolume);
-    await _deckB.setVolume(0);
-
-    _incomingIsB = true;
+    await _engine.stopDeck(DjDeck.a);
+    await _engine.stopDeck(DjDeck.b);
+    _activeDeckId = DjDeck.a;
     _crossfade = 0;
     _current = index;
 
-    await _deckA.play(DeviceFileSource(_queue[index].path));
+    try {
+      await _engine.playOnDeck(_activeDeck, _queue[index].path, volume: _masterVolume);
+      _duration = await _engine.durationFor(_queue[index].path);
+    } catch (error) {
+      if (mounted) setState(() => _status = 'Could not play track: $error');
+      return;
+    }
     if (!mounted) return;
-
     setState(() {
       _playing = true;
       _position = Duration.zero;
-      _duration = Duration.zero;
       _status = 'Playing • ${_queue[index].name}';
     });
-    _bindActiveStreams();
   }
 
   Future<void> _prepareAndCrossfade() async {
@@ -164,47 +190,41 @@ class _DjHomeState extends State<DjHome> {
     final nextTrack = _queue[_current + 1];
 
     try {
-      final incoming = _standby;
-      final outgoing = _active;
-      await incoming.setVolume(0);
-      await incoming.play(DeviceFileSource(nextTrack.path));
+      final incomingDeck = _standbyDeck;
+      final outgoingDeck = _activeDeck;
+      await _engine.playOnDeck(incomingDeck, nextTrack.path, volume: 0);
+      final incomingDuration = await _engine.durationFor(nextTrack.path);
 
       var step = 0;
       final steps = (_transitionSeconds * 10).round().clamp(10, 120);
       _fadeTimer?.cancel();
-      _fadeTimer = Timer.periodic(const Duration(milliseconds: 100), (timer) async {
+      _fadeTimer = Timer.periodic(const Duration(milliseconds: 100), (timer) {
         if (_fadeTickRunning || !_playing) return;
         _fadeTickRunning = true;
         step++;
         final amount = (step / steps).clamp(0.0, 1.0).toDouble();
         _crossfade = amount;
         final angle = amount * (math.pi / 2);
-        final incomingGain = math.sin(angle) * _masterVolume;
-        final outgoingGain = math.cos(angle) * _masterVolume;
-        await incoming.setVolume(incomingGain);
-        await outgoing.setVolume(outgoingGain);
-
+        _engine.setDeckVolume(incomingDeck, math.sin(angle) * _masterVolume);
+        _engine.setDeckVolume(outgoingDeck, math.cos(angle) * _masterVolume);
         if (mounted) {
           setState(() => _status = 'Equal-power mix • ${(amount * 100).round()}%');
         }
-
         if (step >= steps) {
           timer.cancel();
-          await outgoing.stop();
+          _engine.stopDeck(outgoingDeck);
+          _activeDeckId = incomingDeck;
           _current++;
-          _incomingIsB = !_incomingIsB;
+          _duration = incomingDuration;
           _crossfade = 0;
           _transitioning = false;
-
           if (mounted) {
             setState(() {
               _playing = true;
               _position = Duration.zero;
-              _duration = Duration.zero;
               _status = 'Playing • ${_queue[_current].name}';
             });
           }
-          _bindActiveStreams();
         }
         _fadeTickRunning = false;
       });
@@ -220,10 +240,9 @@ class _DjHomeState extends State<DjHome> {
     if (_current + 1 >= _queue.length || _transitioning) return;
     _transitioning = true;
     _manualMixActive = true;
-    final incoming = _standby;
+    final incomingDeck = _standbyDeck;
     try {
-      await incoming.setVolume(0);
-      await incoming.play(DeviceFileSource(_queue[_current + 1].path));
+      await _engine.playOnDeck(incomingDeck, _queue[_current + 1].path, volume: 0);
       if (!mounted) return;
       setState(() {
         _crossfade = 0;
@@ -241,16 +260,18 @@ class _DjHomeState extends State<DjHome> {
     final value = amount.clamp(0.0, 1.0).toDouble();
     final angle = value * (math.pi / 2);
     _crossfade = value;
-    await _active.setVolume(math.cos(angle) * _masterVolume);
-    await _standby.setVolume(math.sin(angle) * _masterVolume);
+    _engine.setDeckVolume(_activeDeck, math.cos(angle) * _masterVolume);
+    _engine.setDeckVolume(_standbyDeck, math.sin(angle) * _masterVolume);
     if (mounted) {
       setState(() => _status = 'Manual crossfade • ${(value * 100).round()}%');
     }
     if (value >= 0.999) {
-      final outgoing = _active;
-      await outgoing.stop();
+      final outgoingDeck = _activeDeck;
+      final incomingDeck = _standbyDeck;
+      await _engine.stopDeck(outgoingDeck);
+      _activeDeckId = incomingDeck;
       _current++;
-      _incomingIsB = !_incomingIsB;
+      _duration = await _engine.durationFor(_queue[_current].path);
       _crossfade = 0;
       _manualMixActive = false;
       _transitioning = false;
@@ -258,11 +279,9 @@ class _DjHomeState extends State<DjHome> {
         setState(() {
           _playing = true;
           _position = Duration.zero;
-          _duration = Duration.zero;
           _status = 'Playing • ${_queue[_current].name}';
         });
       }
-      _bindActiveStreams();
     }
   }
   Future<void> _onTrackEnded() async {
@@ -289,8 +308,8 @@ class _DjHomeState extends State<DjHome> {
     }
 
     if (_playing) {
-      await _active.pause();
-      if (_transitioning) await _standby.pause();
+      _engine.pauseDeck(_activeDeck, true);
+      if (_transitioning) _engine.pauseDeck(_standbyDeck, true);
       if (mounted) {
         setState(() {
           _playing = false;
@@ -298,8 +317,8 @@ class _DjHomeState extends State<DjHome> {
         });
       }
     } else {
-      await _active.resume();
-      if (_transitioning) await _standby.resume();
+      _engine.pauseDeck(_activeDeck, false);
+      if (_transitioning) _engine.pauseDeck(_standbyDeck, false);
       if (mounted) {
         setState(() {
           _playing = true;
@@ -315,20 +334,27 @@ class _DjHomeState extends State<DjHome> {
     }
   }
 
-  void _removeTrack(int index) {
+  Future<void> _removeTrack(int index) async {
     if (index < 0 || index >= _queue.length) return;
+    final removedCurrent = index == _current;
     setState(() {
       _queue.removeAt(index);
       if (index < _current) _current--;
       if (_queue.isEmpty) {
         _current = -1;
         _playing = false;
-      } else if (index == _current) {
+      } else if (removedCurrent) {
         _current = -1;
         _playing = false;
         _status = 'Track removed • choose another track to play';
       }
     });
+    if (removedCurrent || _queue.isEmpty) {
+      await _engine.stopDeck(DjDeck.a);
+      await _engine.stopDeck(DjDeck.b);
+      _transitioning = false;
+      _manualMixActive = false;
+    }
   }
 
   String _formatTime(Duration duration) {
@@ -340,11 +366,9 @@ class _DjHomeState extends State<DjHome> {
   @override
   void dispose() {
     _fadeTimer?.cancel();
-    _positionSubscription?.cancel();
-    _durationSubscription?.cancel();
-    _completeSubscription?.cancel();
-    _deckA.dispose();
-    _deckB.dispose();
+    _uiTimer?.cancel();
+    _visualizationSubscription?.cancel();
+    _engine.dispose();
     super.dispose();
   }
 
@@ -397,7 +421,7 @@ class _DjHomeState extends State<DjHome> {
                     ),
                     const SizedBox(height: 20),
                     Text(
-                      'DEVELOPMENT BUILD: Local playback, queue control and a basic volume crossfade are available. Beat analysis, beat matching, generated effects and mix export are not implemented yet.',
+                      'NATIVE AUDIO ENGINE: Dual-deck playback, real-time DSP effects and spectrum analysis are connected. Automatic BPM/phrase detection and WAV mix export remain in development.',
                       style: TextStyle(
                         color: Colors.white.withOpacity(.45),
                         fontSize: 11,
@@ -578,7 +602,7 @@ class _DjHomeState extends State<DjHome> {
                 value: progress,
                 onChanged: _duration.inMilliseconds == 0
                     ? null
-                    : (value) => _active.seek(Duration(
+                    : (value) => _engine.seekDeck(_activeDeck, Duration(
                           milliseconds: (value * _duration.inMilliseconds).round(),
                         )),
               ),
@@ -593,11 +617,9 @@ class _DjHomeState extends State<DjHome> {
                       onChanged: (value) async {
                         setState(() => _masterVolume = value);
                         if (_transitioning) {
-                          final angle = _crossfade * (math.pi / 2);
-                          await _active.setVolume(math.cos(angle) * value);
-                          await _standby.setVolume(math.sin(angle) * value);
+                          _engine.setMasterVolume(value);
                         } else {
-                          await _active.setVolume(value);
+                          _engine.setMasterVolume(value);
                         }
                       },
                     ),
