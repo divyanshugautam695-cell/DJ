@@ -48,6 +48,7 @@ class _DjHomeState extends State<DjHome> {
   bool _incomingIsB = true;
   double _crossfade = 0;
   double _masterVolume = 1.0;
+  double _transitionSeconds = 6.0;
   bool _fadeTickRunning = false;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
@@ -162,7 +163,7 @@ class _DjHomeState extends State<DjHome> {
       await incoming.play(DeviceFileSource(nextTrack.path));
 
       var step = 0;
-      const steps = 60;
+      final steps = (_transitionSeconds * 10).round().clamp(10, 120);
       _fadeTimer?.cancel();
       _fadeTimer = Timer.periodic(const Duration(milliseconds: 100), (timer) async {
         if (_fadeTickRunning || !_playing) return;
@@ -381,8 +382,8 @@ class _DjHomeState extends State<DjHome> {
                   setState(() {
                     _autoDj = value;
                     _status = value
-                        ? 'Auto DJ enabled • basic crossfades only'
-                        : 'Manual playback mode';
+                        ? 'Auto DJ enabled • automatic basic transitions'
+                        : 'Manual DJ mode • you control the mix';
                   });
                 },
               ),
@@ -396,10 +397,40 @@ class _DjHomeState extends State<DjHome> {
           const SizedBox(height: 6),
           Text(
             _autoDj
-                ? 'The next track starts near the end of this track, with a basic volume fade.'
-                : 'Enable Auto DJ for automatic queue crossfades.',
+                ? 'Auto DJ starts the next queued track near the end and fades between decks.'
+                : 'You choose when the next track starts and control the transition length.',
             style: TextStyle(color: Colors.white.withOpacity(.7)),
           ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              const Text('TRANSITION LENGTH'),
+              const Spacer(),
+              Text('${_transitionSeconds.toStringAsFixed(1)} sec'),
+            ],
+          ),
+          Slider(
+            value: _transitionSeconds,
+            min: 1,
+            max: 12,
+            divisions: 11,
+            label: '${_transitionSeconds.toStringAsFixed(1)} sec',
+            onChanged: (value) => setState(() => _transitionSeconds = value),
+          ),
+          if (!_autoDj)
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: (_current >= 0 && _current + 1 < _queue.length && _playing && !_transitioning)
+                    ? _prepareAndCrossfade
+                    : null,
+                icon: const Icon(Icons.compare_arrows_rounded),
+                label: const Text('MIX NEXT TRACK NOW'),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 15),
+                ),
+              ),
+            ),
           const SizedBox(height: 18),
           SizedBox(
             width: double.infinity,
