@@ -11,6 +11,8 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_soloud: ^5.6.1
+  path_provider: ^2.1.5
+  public_file_saver: ^1.2.2
   file_picker: ^10.3.7
 
 dev_dependencies:
