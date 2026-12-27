@@ -46,6 +46,7 @@ class _DjHomeState extends State<DjHome> {
   bool _autoDj = false;
   bool _playing = false;
   bool _transitioning = false;
+  bool _manualMixActive = false;
   bool _incomingIsB = true;
   double _crossfade = 0;
   double _masterVolume = 1.0;
@@ -124,6 +125,7 @@ class _DjHomeState extends State<DjHome> {
     _fadeTimer?.cancel();
     _fadeTickRunning = false;
     _transitioning = false;
+    _manualMixActive = false;
     await _deckA.stop();
     await _deckB.stop();
     await _deckA.setVolume(_masterVolume);
@@ -147,6 +149,10 @@ class _DjHomeState extends State<DjHome> {
 
   Future<void> _prepareAndCrossfade() async {
     if (_transitioning) return;
+    if (!_autoDj) {
+      await _beginManualMix();
+      return;
+    }
     if (_current + 1 >= _queue.length) {
       if (_autoDj && mounted) {
         setState(() => _status = 'Queue finished • add more tracks');
@@ -210,6 +216,55 @@ class _DjHomeState extends State<DjHome> {
     }
   }
 
+  Future<void> _beginManualMix() async {
+    if (_current + 1 >= _queue.length || _transitioning) return;
+    _transitioning = true;
+    _manualMixActive = true;
+    final incoming = _standby;
+    try {
+      await incoming.setVolume(0);
+      await incoming.play(DeviceFileSource(_queue[_current + 1].path));
+      if (!mounted) return;
+      setState(() {
+        _crossfade = 0;
+        _status = 'Manual crossfade ready • move the crossfader to blend';
+      });
+    } catch (error) {
+      _transitioning = false;
+      _manualMixActive = false;
+      if (mounted) setState(() => _status = 'Could not load next deck: $error');
+    }
+  }
+
+  Future<void> _setManualCrossfade(double amount) async {
+    if (!_manualMixActive) return;
+    final value = amount.clamp(0.0, 1.0).toDouble();
+    final angle = value * (math.pi / 2);
+    _crossfade = value;
+    await _active.setVolume(math.cos(angle) * _masterVolume);
+    await _standby.setVolume(math.sin(angle) * _masterVolume);
+    if (mounted) {
+      setState(() => _status = 'Manual crossfade • ${(value * 100).round()}%');
+    }
+    if (value >= 0.999) {
+      final outgoing = _active;
+      await outgoing.stop();
+      _current++;
+      _incomingIsB = !_incomingIsB;
+      _crossfade = 0;
+      _manualMixActive = false;
+      _transitioning = false;
+      if (mounted) {
+        setState(() {
+          _playing = true;
+          _position = Duration.zero;
+          _duration = Duration.zero;
+          _status = 'Playing • ${_queue[_current].name}';
+        });
+      }
+      _bindActiveStreams();
+    }
+  }
   Future<void> _onTrackEnded() async {
     if (_transitioning) return;
     if (_current + 1 < _queue.length) {
@@ -429,12 +484,26 @@ class _DjHomeState extends State<DjHome> {
                     ? _prepareAndCrossfade
                     : null,
                 icon: const Icon(Icons.compare_arrows_rounded),
-                label: const Text('MIX NEXT TRACK NOW'),
+                label: const Text('LOAD NEXT DECK FOR MANUAL MIX'),
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 15),
                 ),
               ),
             ),
+          if (_manualMixActive) ...[
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                const Text('DECK A'),
+                const Spacer(),
+                const Text('CROSSFADER', style: TextStyle(color: Color(0xFFB89AFF), fontWeight: FontWeight.bold, letterSpacing: 1)),
+                const Spacer(),
+                const Text('DECK B'),
+              ],
+            ),
+            Slider(value: _crossfade, min: 0, max: 1, onChanged: _setManualCrossfade),
+            const Text('Drag left for the current track • drag right to finish the blend', style: TextStyle(fontSize: 11, color: Colors.white60)),
+          ],
           const SizedBox(height: 18),
           SizedBox(
             width: double.infinity,
