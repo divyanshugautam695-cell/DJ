@@ -8,7 +8,7 @@ A Flutter Android + Windows local-music DJ prototype built around the native SoL
 
 - Import multiple local audio files and reorder the queue
 - Native SoLoud two-deck playback
-- Auto DJ with configurable equal-power crossfade
+- Auto DJ with configurable equal-power crossfade and selectable 1–4 minute track sections
 - Manual DJ with a user-controlled two-deck crossfader
 - Seek, play/pause, skip, and master volume
 - Live FFT spectrum visualizer
