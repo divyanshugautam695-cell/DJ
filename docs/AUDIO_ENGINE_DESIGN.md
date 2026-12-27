@@ -29,7 +29,7 @@ A real automatic DJ requires more than two independent media players with volume
 - Allow manual effect triggering and automation overrides without requiring Auto DJ.
 - Keep manual controls available when Auto DJ is enabled so the user can intervene.
 
-The current UI now has a manual **Mix Next Track Now** action and an adjustable transition duration. These currently control the existing volume crossfade only; they are not yet beat-synced mixing or audio effects.
+The current UI now supports a manual two-deck crossfader: the user loads the next deck, then moves a slider to blend the outgoing and incoming tracks. Auto DJ uses a timed equal-power crossfade whose duration is configurable. These controls still operate on player volume; they are not yet beat-synced mixing or audio effects.
 
 ## Engineering requirements
 
