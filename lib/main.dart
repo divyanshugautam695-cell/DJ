@@ -169,6 +169,7 @@ class _DjHomeState extends State<DjHome> {
         _fadeTickRunning = true;
         step++;
         final amount = (step / steps).clamp(0.0, 1.0).toDouble();
+        _crossfade = amount;
         await incoming.setVolume(amount * _masterVolume);
         await outgoing.setVolume((1 - amount) * _masterVolume);
 
