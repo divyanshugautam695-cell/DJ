@@ -5,7 +5,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_soloud/flutter_soloud.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:public_file_saver/public_file_saver.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter_file_dialog/flutter_file_dialog.dart';
 
 import 'beat_analyzer.dart';
 
@@ -344,13 +345,22 @@ class DjAudioEngine {
     return File(path);
   }
 
-  Future<PublicSavedFile?> exportRecording(File file) {
-    return PublicFileSaver().save(
-      file: file,
+  Future<String?> exportRecording(File file) async {
+    if (Platform.isAndroid || Platform.isIOS) {
+      return FlutterFileDialog.saveFile(
+        params: SaveFileDialogParams(sourceFilePath: file.path),
+      );
+    }
+
+    final outputPath = await FilePicker.platform.saveFile(
+      dialogTitle: 'Export DJ mix',
       fileName: 'AI-DJ-Mix.wav',
-      mimeType: 'audio/wav',
-      useDialog: true,
+      type: FileType.custom,
+      allowedExtensions: ['wav'],
     );
+    if (outputPath == null) return null;
+    await file.copy(outputPath);
+    return outputPath;
   }
 
   Stream<AudioVisualizationData> get visualizationStream =>
