@@ -62,7 +62,6 @@ class _DjHomeState extends State<DjHome> {
   bool _playing = false;
   bool _transitioning = false;
   bool _manualMixActive = false;
-  bool _incomingIsB = true;
   double _crossfade = 0;
   double _masterVolume = 1.0;
   double _transitionSeconds = 6.0;
