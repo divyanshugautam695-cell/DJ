@@ -70,6 +70,7 @@ class _DjHomeState extends State<DjHome> {
   double _crossfade = 0;
   double _masterVolume = 1.0;
   double _transitionSeconds = 6.0;
+  double _autoTrackSegmentSeconds = 150.0;
   bool _fadeTickRunning = false;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
@@ -182,14 +183,18 @@ class _DjHomeState extends State<DjHome> {
         final currentAnalysis = _trackAnalyses[_queue[_current].path];
         final plan = currentAnalysis != null && currentAnalysis.confidence >= 0.25
             ? TransitionPlanner.plan(
-                trackDuration: _duration,
+                trackDuration: _duration < Duration(seconds: _autoTrackSegmentSeconds.round())
+                    ? _duration
+                    : Duration(seconds: _autoTrackSegmentSeconds.round()),
                 currentPosition: position,
                 bpm: currentAnalysis.bpm,
                 beatOffsetSeconds: currentAnalysis.beatOffsetSeconds,
                 transitionSeconds: _transitionSeconds,
               )
             : TransitionPlan(
-                startAt: _duration -
+                startAt: (_duration < Duration(seconds: _autoTrackSegmentSeconds.round())
+                        ? _duration
+                        : Duration(seconds: _autoTrackSegmentSeconds.round())) -
                     Duration(milliseconds: (_transitionSeconds * 1000).round()),
                 phraseAligned: false,
               );
@@ -594,7 +599,7 @@ class _DjHomeState extends State<DjHome> {
           const SizedBox(height: 6),
           Text(
             _autoDj
-                ? 'Auto DJ starts the next queued track near the end and fades between decks.'
+                ? 'Auto DJ plays a chosen section of each track, then prepares the next deck and blends.'
                 : 'Load the next deck when ready, then move the crossfader yourself.',
             style: TextStyle(color: Colors.white.withOpacity(.7)),
           ),
@@ -614,6 +619,21 @@ class _DjHomeState extends State<DjHome> {
               divisions: 11,
               label: '${_transitionSeconds.toStringAsFixed(1)} sec',
               onChanged: (value) => setState(() => _transitionSeconds = value),
+            ),
+            Row(
+              children: [
+                const Text('TRACK SECTION LENGTH'),
+                const Spacer(),
+                Text(_formatTime(Duration(seconds: _autoTrackSegmentSeconds.round()))),
+              ],
+            ),
+            Slider(
+              value: _autoTrackSegmentSeconds,
+              min: 60,
+              max: 240,
+              divisions: 18,
+              label: _formatTime(Duration(seconds: _autoTrackSegmentSeconds.round())),
+              onChanged: (value) => setState(() => _autoTrackSegmentSeconds = value),
             ),
           ],
           if (!_autoDj)
