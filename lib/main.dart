@@ -47,6 +47,8 @@ class _DjHomeState extends State<DjHome> {
   bool _transitioning = false;
   bool _incomingIsB = true;
   double _crossfade = 0;
+  double _masterVolume = 1.0;
+  bool _fadeTickRunning = false;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
 
@@ -118,10 +120,11 @@ class _DjHomeState extends State<DjHome> {
     if (index < 0 || index >= _queue.length) return;
 
     _fadeTimer?.cancel();
+    _fadeTickRunning = false;
     _transitioning = false;
     await _deckA.stop();
     await _deckB.stop();
-    await _deckA.setVolume(1);
+    await _deckA.setVolume(_masterVolume);
     await _deckB.setVolume(0);
 
     _incomingIsB = true;
@@ -162,10 +165,12 @@ class _DjHomeState extends State<DjHome> {
       const steps = 60;
       _fadeTimer?.cancel();
       _fadeTimer = Timer.periodic(const Duration(milliseconds: 100), (timer) async {
+        if (_fadeTickRunning || !_playing) return;
+        _fadeTickRunning = true;
         step++;
-        final amount = (step / steps).clamp(0.0, 1.0);
-        await incoming.setVolume(amount);
-        await outgoing.setVolume(1 - amount);
+        final amount = (step / steps).clamp(0.0, 1.0).toDouble();
+        await incoming.setVolume(amount * _masterVolume);
+        await outgoing.setVolume((1 - amount) * _masterVolume);
 
         if (mounted) {
           setState(() => _status = 'Basic crossfade • ${(amount * 100).round()}%');
@@ -189,6 +194,7 @@ class _DjHomeState extends State<DjHome> {
           }
           _bindActiveStreams();
         }
+        _fadeTickRunning = false;
       });
     } catch (error) {
       _transitioning = false;
@@ -223,6 +229,7 @@ class _DjHomeState extends State<DjHome> {
 
     if (_playing) {
       await _active.pause();
+      if (_transitioning) await _standby.pause();
       if (mounted) {
         setState(() {
           _playing = false;
@@ -231,6 +238,7 @@ class _DjHomeState extends State<DjHome> {
       }
     } else {
       await _active.resume();
+      if (_transitioning) await _standby.resume();
       if (mounted) {
         setState(() {
           _playing = true;
@@ -286,7 +294,7 @@ class _DjHomeState extends State<DjHome> {
         : 'No track loaded';
     final progress = _duration.inMilliseconds == 0
         ? 0.0
-        : (_position.inMilliseconds / _duration.inMilliseconds).clamp(0.0, 1.0);
+        : (_position.inMilliseconds / _duration.inMilliseconds).clamp(0.0, 1.0).toDouble();
 
     return Scaffold(
       appBar: AppBar(
@@ -456,6 +464,38 @@ class _DjHomeState extends State<DjHome> {
                   Text(_formatTime(_position)),
                   const Spacer(),
                   Text(_formatTime(_duration)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Slider(
+                value: progress,
+                onChanged: _duration.inMilliseconds == 0
+                    ? null
+                    : (value) => _active.seek(Duration(
+                          milliseconds: (value * _duration.inMilliseconds).round(),
+                        )),
+              ),
+              Row(
+                children: [
+                  const Icon(Icons.volume_down, size: 18),
+                  Expanded(
+                    child: Slider(
+                      value: _masterVolume,
+                      min: 0,
+                      max: 1,
+                      onChanged: (value) async {
+                        setState(() => _masterVolume = value);
+                        if (_transitioning) {
+                          final amount = _crossfade;
+                          await _active.setVolume((1 - amount) * value);
+                          await _standby.setVolume(amount * value);
+                        } else {
+                          await _active.setVolume(value);
+                        }
+                      },
+                    ),
+                  ),
+                  const Icon(Icons.volume_up, size: 18),
                 ],
               ),
               const SizedBox(height: 12),
