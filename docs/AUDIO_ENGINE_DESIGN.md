@@ -11,7 +11,25 @@ A real automatic DJ requires more than two independent media players with volume
 - `effects`: filter, echo/delay, gain automation and limiter.
 - `mixer`: sample-clocked summing, equal-power crossfade and clipping protection.
 - `renderer`: offline mix export.
-- `ui`: library, queue, deck status, Auto DJ and manual override.
+- `ui`: library, queue, deck status, Auto DJ, manual override, transition controls and per-deck controls.
+
+## Operating modes
+
+### Auto DJ
+
+- Analyse each track and estimate BPM, beat phase, phrase boundaries and energy.
+- Select a suitable transition window and prepare the incoming deck before the outgoing track reaches it.
+- Automate beat-aware alignment, EQ/filter movement, echo throws, build-ups and drops with peak protection.
+- Continue through the queue while allowing the user to take over at any time.
+
+### Manual DJ
+
+- Let the user choose the next track and trigger the transition at any moment.
+- Expose deck A/B transport, cue/seek, crossfader, channel gain, EQ, filter, echo and transition length.
+- Allow manual effect triggering and automation overrides without requiring Auto DJ.
+- Keep manual controls available when Auto DJ is enabled so the user can intervene.
+
+The current UI now has a manual **Mix Next Track Now** action and an adjustable transition duration. These currently control the existing volume crossfade only; they are not yet beat-synced mixing or audio effects.
 
 ## Engineering requirements
 
