@@ -13,8 +13,8 @@
 | Low-pass filter build-up | Implemented as a real filter sweep; physical-device test pending |
 | One-shot bass drop | Implemented with bass boost and master duck/recovery; physical-device test pending |
 | PCM onset/autocorrelation BPM estimate | Implemented with synthetic-pulse tests; real-library validation pending |
-| Pitch-preserving tempo matching | Implemented for close BPM estimates (±8%); phase alignment is not implemented |
-| Phrase-aware transition planning | Not implemented |
+| Pitch-preserving tempo matching | Implemented for close BPM estimates (±8%); beat-phase alignment is not implemented |
+| Phrase-boundary transition heuristic | Implemented: estimates an 8-bar boundary and uses it only when within 6 seconds of the timed transition point; otherwise falls back |
 | AI track ordering / segment selection | Not implemented |
 | Full per-deck EQ and cue monitoring | Not implemented |
 | WAV master-mix recording and export | Implemented in source; device and file-save test pending |
