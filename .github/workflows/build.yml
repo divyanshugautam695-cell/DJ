@@ -1,4 +1,5 @@
 name: Build AI DJ Studio
+# Builds the current main commit, including the latest playback controls.
 
 on:
   push:
