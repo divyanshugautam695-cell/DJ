@@ -457,25 +457,27 @@ class _DjHomeState extends State<DjHome> {
           Text(
             _autoDj
                 ? 'Auto DJ starts the next queued track near the end and fades between decks.'
-                : 'You choose when the next track starts and control the transition length.',
+                : 'Load the next deck when ready, then move the crossfader yourself.',
             style: TextStyle(color: Colors.white.withOpacity(.7)),
           ),
           const SizedBox(height: 14),
-          Row(
-            children: [
-              const Text('TRANSITION LENGTH'),
-              const Spacer(),
-              Text('${_transitionSeconds.toStringAsFixed(1)} sec'),
-            ],
-          ),
-          Slider(
-            value: _transitionSeconds,
-            min: 1,
-            max: 12,
-            divisions: 11,
-            label: '${_transitionSeconds.toStringAsFixed(1)} sec',
-            onChanged: (value) => setState(() => _transitionSeconds = value),
-          ),
+          if (_autoDj) ...[
+            Row(
+              children: [
+                const Text('TRANSITION LENGTH'),
+                const Spacer(),
+                Text('${_transitionSeconds.toStringAsFixed(1)} sec'),
+              ],
+            ),
+            Slider(
+              value: _transitionSeconds,
+              min: 1,
+              max: 12,
+              divisions: 11,
+              label: '${_transitionSeconds.toStringAsFixed(1)} sec',
+              onChanged: (value) => setState(() => _transitionSeconds = value),
+            ),
+          ],
           if (!_autoDj)
             SizedBox(
               width: double.infinity,
