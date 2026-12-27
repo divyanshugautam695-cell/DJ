@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter_soloud/flutter_soloud.dart';
 import 'audio/dj_audio_engine.dart';
 import 'audio/beat_analyzer.dart';
+import 'audio/transition_planner.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
@@ -171,11 +172,28 @@ class _DjHomeState extends State<DjHome> {
       final position = _engine.positionFor(_activeDeck);
       if (mounted) setState(() => _position = position);
       if (_duration > Duration.zero) {
-        final remaining = _duration - position;
+        final currentAnalysis = _trackAnalyses[_queue[_current].path];
+        final plan = currentAnalysis != null && currentAnalysis.confidence >= 0.25
+            ? TransitionPlanner.plan(
+                trackDuration: _duration,
+                currentPosition: position,
+                bpm: currentAnalysis.bpm,
+                beatOffsetSeconds: currentAnalysis.beatOffsetSeconds,
+                transitionSeconds: _transitionSeconds,
+              )
+            : TransitionPlan(
+                startAt: _duration -
+                    Duration(milliseconds: (_transitionSeconds * 1000).round()),
+                phraseAligned: false,
+              );
+
         if (_autoDj && _current + 1 < _queue.length &&
-            remaining <= Duration(milliseconds: (_transitionSeconds * 1000).round())) {
+            position >= plan.startAt) {
+          if (plan.phraseAligned) {
+            _tempoMessage = 'Phrase-aligned transition • ${currentAnalysis!.bpm.toStringAsFixed(1)} BPM';
+          }
           await _prepareAndCrossfade();
-        } else if (remaining <= Duration.zero) {
+        } else if (position >= _duration) {
           await _onTrackEnded();
         }
       }
