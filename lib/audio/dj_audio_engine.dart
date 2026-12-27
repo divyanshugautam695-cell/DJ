@@ -1,6 +1,11 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter_soloud/flutter_soloud.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:public_file_saver/public_file_saver.dart';
 
 import 'beat_analyzer.dart';
 
@@ -21,6 +26,14 @@ class DjAudioEngine {
   SoundHandle? _deckA;
   SoundHandle? _deckB;
   bool _initialized = false;
+  RandomAccessFile? _recordingFile;
+  StreamSubscription<Uint8List>? _recordingSubscription;
+  Completer<void>? _recordingDone;
+  Future<void> _recordingWriteQueue = Future<void>.value();
+  String? _recordingPath;
+  Object? _recordingError;
+
+  bool get isRecording => _recordingSubscription != null;
 
   bool get isInitialized => _initialized && _audio.isInitialized;
 
@@ -220,11 +233,104 @@ class DjAudioEngine {
     filter.frequency.fadeFilterParameter(to: 16000, time: duration);
   }
 
+  Future<String> startRecording() async {
+    await initialize();
+    if (isRecording) throw StateError('A mix recording is already running.');
+
+    final directory = await getTemporaryDirectory();
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final path = '${directory.path}/ai-dj-mix-$stamp.wav';
+    final fileHandle = await File(path).open(mode: FileMode.write);
+
+    _recordingFile = fileHandle;
+    _recordingPath = path;
+    _recordingDone = Completer<void>();
+    _recordingWriteQueue = Future<void>.value();
+    _recordingError = null;
+
+    final stream = _audio.startMixerOutputStream(
+      format: MixerOutputFormat.wav,
+      sampleRate: 44100,
+      channels: 2,
+      bufferSizeBytes: 32 * 1024 * 1024,
+      notificationThresholdBytes: 16384,
+    );
+    _recordingSubscription = stream.listen(
+      (chunk) {
+        _recordingWriteQueue = _recordingWriteQueue.then((_) async {
+          await fileHandle.writeFrom(chunk);
+        });
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        _recordingError = error;
+        if (!(_recordingDone?.isCompleted ?? true)) {
+          _recordingDone!.complete();
+        }
+      },
+      onDone: () {
+        if (!(_recordingDone?.isCompleted ?? true)) {
+          _recordingDone!.complete();
+        }
+      },
+    );
+    return path;
+  }
+
+  Future<File> stopRecording() async {
+    final subscription = _recordingSubscription;
+    final fileHandle = _recordingFile;
+    final path = _recordingPath;
+    if (subscription == null || fileHandle == null || path == null) {
+      throw StateError('No mix recording is active.');
+    }
+
+    _audio.stopMixerOutputStream();
+    await _recordingDone?.future.timeout(
+      const Duration(seconds: 8),
+      onTimeout: () {},
+    );
+    await _recordingWriteQueue;
+
+    final header = _audio.getMixerOutputWavHeader();
+    if (header.length == 44) {
+      await fileHandle.setPosition(0);
+      await fileHandle.writeFrom(header);
+    }
+    await fileHandle.close();
+    await subscription.cancel();
+
+    _recordingSubscription = null;
+    _recordingFile = null;
+    _recordingDone = null;
+    _recordingPath = null;
+
+    final error = _recordingError;
+    _recordingError = null;
+    if (error != null) throw StateError('Mix recording failed: $error');
+    return File(path);
+  }
+
+  Future<PublicSavedFile?> exportRecording(File file) {
+    return PublicFileSaver().save(
+      file: file,
+      fileName: 'AI-DJ-Mix.wav',
+      mimeType: 'audio/wav',
+      useDialog: true,
+    );
+  }
+
   Stream<AudioVisualizationData> get visualizationStream =>
       _audio.audioVisualizationEvents;
 
   Future<void> dispose() async {
     if (!_initialized || !_audio.isInitialized) return;
+    if (isRecording) {
+      try {
+        await stopRecording();
+      } catch (_) {
+        // Continue engine teardown even if an unfinished recording failed.
+      }
+    }
     await stopDeck(DjDeck.a);
     await stopDeck(DjDeck.b);
     await _audio.disposeAllSources();
