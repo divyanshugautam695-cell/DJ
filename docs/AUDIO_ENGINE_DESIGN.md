@@ -1,46 +1,46 @@
 # Audio engine design
 
-A real automatic DJ requires more than two independent media players with volume sliders. The engine must own timing, decoding, synchronization and rendering.
+AI DJ Studio uses the SoLoud native mixer through `flutter_soloud`. The application has two independent playback decks feeding one shared mixer output, with a master effects chain and a capture stream for WAV export.
 
-## Proposed modules
+## Current architecture
 
-- `library`: local file import, metadata, duration and artwork.
-- `analysis`: PCM decode, waveform, onset strength, BPM candidates, beat phase, key estimate and confidence.
-- `planner`: compatible track ordering, phrase boundaries, transition length and energy curve.
-- `deck`: two synchronized playback decks with seek, tempo and gain control.
-- `effects`: filter, echo/delay, gain automation and limiter.
-- `mixer`: sample-clocked summing, equal-power crossfade and clipping protection.
-- `renderer`: offline mix export.
-- `ui`: library, queue, deck status, Auto DJ, manual override, transition controls and per-deck controls.
+- `library`: local file selection, queue and cached decoded sources.
+- `deck`: two SoLoud voice handles with independent gain, seek and transport.
+- `analysis`: bounded PCM sample read, RMS/onset envelope, autocorrelation BPM estimate, confidence and approximate beat phase.
+- `planner`: 8-bar phrase-boundary heuristic; uses a phrase boundary only when it is within six seconds of the preferred timed transition point, otherwise falls back.
+- `tempo`: pitch-preserving playback-rate adjustment when both BPM estimates are confident and the required adjustment is within ±8%.
+- `effects`: native echo, reverb, bass boost, low-pass filter sweep, one-shot bass drop and a master limiter.
+- `visualization`: live FFT data from the master mixer.
+- `recorder`: SoLoud master mixer WAV capture, header finalization, then native Android save dialog / Windows save dialog.
+- `ui`: Auto DJ, Manual DJ, queue, transport, effects, spectrum and recording controls.
 
-## Operating modes
+## Auto DJ
 
-### Auto DJ
+1. Analyse a bounded window from the current track and estimate BPM, confidence and an approximate beat offset.
+2. Estimate the next track's BPM when preparing a transition.
+3. If both estimates are confident and the tempo ratio is within ±8%, adjust the incoming deck's speed with pitch preservation.
+4. Prefer an 8-bar boundary only when it is close to the configured transition point; otherwise use the timed fallback.
+5. Blend decks with an equal-power crossfade.
 
-- Analyse each track and estimate BPM, beat phase, phrase boundaries and energy.
-- Select a suitable transition window and prepare the incoming deck before the outgoing track reaches it.
-- Automate beat-aware alignment, EQ/filter movement, echo throws, build-ups and drops with peak protection.
-- Continue through the queue while allowing the user to take over at any time.
+**Not yet implemented:** sample-accurate beat-phase alignment, vocal collision detection, full phrase segmentation, energy-aware track ordering, and intelligent selection of song sections.
 
-### Manual DJ
+## Manual DJ
 
-- Let the user choose the next track and trigger the transition at any moment.
-- Expose deck A/B transport, cue/seek, crossfader, channel gain, EQ, filter, echo and transition length.
-- Allow manual effect triggering and automation overrides without requiring Auto DJ.
-- Keep manual controls available when Auto DJ is enabled so the user can intervene.
+- Load the next track on the standby deck.
+- Move the crossfader to blend the current and incoming tracks.
+- Use transport, seek, master gain and the shared effects chain.
+- Trigger a filter build-up or bass drop, or leave echo/reverb/bass boost enabled as desired.
 
-The current UI now supports a manual two-deck crossfader: the user loads the next deck, then moves a slider to blend the outgoing and incoming tracks. Auto DJ uses a timed equal-power crossfade whose duration is configurable. These controls still operate on player volume; they are not yet beat-synced mixing or audio effects.
+Per-deck EQ, cue monitoring and headphone preview remain future work.
 
-## Engineering requirements
+## Recording and export
 
-1. Both decks must share a stable audio clock or be synchronized to a common output callback.
-2. BPM matching must use beat phase, not BPM alone.
-3. Time stretching should preserve pitch within a configurable range.
-4. Transition planning should prefer phrase boundaries and avoid abrupt vocal collisions.
-5. Effects must be automated and peak-limited.
-6. Analysis should expose confidence and allow manual correction.
-7. The app must continue safely if a track cannot be decoded or has unreliable beat estimates.
+The engine captures the master mixer output as WAV chunks. On stop, the app finalizes the WAV header and opens the platform save flow. Android uses the system document save dialog; Windows uses the desktop save dialog.
 
-## Current limitation
+## Engineering notes and limits
 
-The current Flutter foundation uses independent `audioplayers` instances. It can fade volumes, but it does not expose a shared sample-accurate clock, pitch-preserving time-stretching or PCM mixing. A dedicated native audio layer for Android and Windows is needed before beat-matched transitions can be claimed.
+- BPM estimation is statistical and must be treated as a confidence-scored estimate, not ground truth.
+- The current beat offset is approximate; the planner is a heuristic, not a full DJ phrase detector.
+- The ±8% tempo guard avoids extreme speed changes. The engine does not currently align kick transients at sample accuracy.
+- Global DSP effects affect both decks together. Independent per-deck EQ/filter chains are not implemented yet.
+- CI verifies compilation and automated tests, not audio quality. Test with varied real songs and on the target Android device before relying on a mix.
