@@ -6,11 +6,13 @@ class BeatAnalysis {
     required this.bpm,
     required this.confidence,
     required this.sampleCount,
+    required this.beatOffsetSeconds,
   });
 
   final double bpm;
   final double confidence;
   final int sampleCount;
+  final double beatOffsetSeconds;
 }
 
 /// Estimates tempo from decoded mono/stereo-downmixed PCM samples.
@@ -100,10 +102,23 @@ class BeatAnalyzer {
         .clamp(0.0, 1.0)
         .toDouble();
 
+    // Fold the onset envelope over the detected beat period to estimate phase.
+    final phaseStrength = Float64List(bestLag);
+    for (var i = 0; i < frameCount; i++) {
+      phaseStrength[i % bestLag] += smooth[i];
+    }
+    var bestPhase = 0;
+    for (var phase = 1; phase < bestLag; phase++) {
+      if (phaseStrength[phase] > phaseStrength[bestPhase]) {
+        bestPhase = phase;
+      }
+    }
+
     return BeatAnalysis(
       bpm: bpm,
       confidence: confidence,
       sampleCount: samples.length,
+      beatOffsetSeconds: bestPhase * hopSize / sampleRate,
     );
   }
 }
