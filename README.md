@@ -1,32 +1,35 @@
 # AI DJ Studio
 
-A Flutter-based Android + Windows local-music DJ app foundation.
+A Flutter Android + Windows local-music DJ prototype built around the native SoLoud audio engine.
 
-> **Status: early development.** This repository is not a finished AI DJ product yet. It currently provides local audio playback, a reorderable queue, and a basic two-player volume crossfade. It does not yet perform BPM analysis, beat-grid synchronization, time-stretching, intelligent phrase matching, generated DJ effects, or mix export.
+> **Status: active prototype.** The project now has native two-deck playback, Auto DJ and Manual DJ crossfading, real-time DSP effects, BPM estimation, a phrase-boundary heuristic, and WAV master-mix recording/export. Automated builds and physical-device audio tests are still in progress.
 
-## Current foundation
+## Implemented in source
 
-- Flutter app shell for Android and Windows
-- Import multiple local audio files
-- Play, pause, skip, and reorder tracks
-- Two audio-player decks
-- Basic automatic volume crossfade near the end of a track when Auto DJ is enabled
-- Dark responsive interface
+- Import multiple local audio files and reorder the queue
+- Native SoLoud two-deck playback
+- Auto DJ with configurable equal-power crossfade
+- Manual DJ with a user-controlled two-deck crossfader
+- Seek, play/pause, skip, and master volume
+- Live FFT spectrum visualizer
+- Echo, reverb, bass boost, low-pass filter build-up, and one-shot bass drop
+- PCM onset/autocorrelation BPM estimate with confidence
+- Pitch-preserving tempo adjustment for close BPM estimates (within ±8%)
+- Basic 8-bar phrase-boundary transition heuristic with a timed fallback
+- Master-mix WAV recording and native save dialog for export
+- GitHub Actions builds for Android APK and Windows desktop
 
-## Planned milestones
+## Still in development
 
-1. Build and validate the local player on Android and Windows.
-2. Add audio decoding and waveform/onset analysis.
-3. Estimate BPM and beat phase with confidence scores.
-4. Implement synchronized decks and pitch-preserving tempo matching.
-5. Add phrase-aware transition planning and equal-power crossfades.
-6. Add automated filter/echo/gain effects with peak limiting.
-7. Add offline mix rendering/export.
-8. Test and package Android and Windows releases.
+- Reliable beat-grid and beat-phase alignment
+- Vocal-aware phrase matching and intelligent song-section selection
+- Automatic track ordering / energy planning
+- Per-deck EQ, cue monitoring, and more advanced mixer controls
+- Audio quality tuning and physical-device validation
 
 ## Requirements
 
-- Flutter stable with Dart 3.3+
+- Flutter stable with Dart 3.12 or newer
 - Android Studio and Android SDK for Android builds
 - Visual Studio with **Desktop development with C++** for Windows builds
 
@@ -50,6 +53,6 @@ Run `flutter create` only if the `android/` or `windows/` platform folders are a
 
 ## Audio source note
 
-This foundation plays local audio files selected by the user. Streaming platforms generally restrict third-party apps from extracting and remixing streamed audio; future integrations must use permitted provider APIs and licensing terms.
+The app works with local audio files selected by the user. Streaming platforms generally restrict third-party apps from extracting and remixing streamed audio; any future integration must use permitted provider APIs and licensing terms.
 
-See [docs/AUDIO_ENGINE_DESIGN.md](docs/AUDIO_ENGINE_DESIGN.md) for the technical plan and [docs/BUILD_STATUS.md](docs/BUILD_STATUS.md) for the current feature matrix.
+See [docs/AUDIO_ENGINE_DESIGN.md](docs/AUDIO_ENGINE_DESIGN.md) for the engine architecture and [docs/BUILD_STATUS.md](docs/BUILD_STATUS.md) for the feature matrix.
