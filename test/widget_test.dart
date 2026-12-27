@@ -3,7 +3,7 @@ import 'package:ai_dj_studio/main.dart';
 
 void main() {
   testWidgets('AI DJ Studio home screen renders', (tester) async {
-    await tester.pumpWidget(const AiDjApp());
+    await tester.pumpWidget(const AiDjApp(enableAudioEngine: false));
 
     expect(find.text('AI DJ STUDIO'), findsOneWidget);
     expect(find.text('YOUR MUSIC. YOUR SET.'), findsOneWidget);
