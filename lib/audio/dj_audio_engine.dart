@@ -1,4 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter_soloud/flutter_soloud.dart';
+
+import 'beat_analyzer.dart';
 
 /// Two-deck audio core for AI DJ Studio.
 ///
@@ -58,6 +62,8 @@ class DjAudioEngine {
     String path, {
     double volume = 1,
     bool paused = false,
+    double speed = 1,
+    bool preservePitch = false,
   }) async {
     await initialize();
     await stopDeck(deck);
@@ -66,6 +72,8 @@ class DjAudioEngine {
       source,
       volume: volume.clamp(0.0, 1.0).toDouble(),
       paused: paused,
+      scale: speed.clamp(0.5, 2.0).toDouble(),
+      preservePitch: preservePitch ? PreservePitchMode.music : null,
       fadeIn: const Duration(milliseconds: 15),
     );
     if (deck == DjDeck.a) {
@@ -74,6 +82,28 @@ class DjAudioEngine {
       _deckB = handle;
     }
     return handle;
+  }
+
+  Future<BeatAnalysis?> analyzeTrack(String path) async {
+    await initialize();
+    final duration = await durationFor(path);
+    final seconds = math.min(30.0, duration.inMilliseconds / 1000.0);
+    if (seconds < 8) return null;
+
+    // Sample a bounded 30-second window at 11.025 kHz (~1.3 MB max).
+    const analysisSampleRate = 11025;
+    final sampleCount = (seconds * analysisSampleRate).round();
+    final samples = await _audio.readSamplesFromFile(
+      path,
+      sampleCount,
+      startTime: 0,
+      endTime: seconds,
+    );
+    return BeatAnalyzer.analyze(
+      samples,
+      sampleRate: analysisSampleRate,
+      hopSize: 256,
+    );
   }
 
   Duration positionFor(DjDeck deck) {
