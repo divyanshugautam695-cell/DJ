@@ -655,6 +655,11 @@ class _DjHomeState extends State<DjHome> {
                 icon: const Icon(Icons.waves_rounded),
                 label: const Text('FILTER BUILD-UP'),
               ),
+              OutlinedButton.icon(
+                onPressed: _engineReady ? _engine.triggerBassDrop : null,
+                icon: const Icon(Icons.bolt_rounded),
+                label: const Text('BASS DROP'),
+              ),
             ],
           ),
           const SizedBox(height: 12),
